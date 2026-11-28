@@ -913,11 +913,71 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        .page-navigation-loader {
+            position: fixed;
+            inset: 0;
+            z-index: 10000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(15, 23, 42, 0.28);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.15s ease, visibility 0.15s ease;
+        }
+
+        .page-navigation-loader.is-visible {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+        }
+
+        .page-navigation-loader-content {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            padding: 1rem 1.35rem;
+            border: 1px solid var(--border-light);
+            border-radius: 1rem;
+            background: white;
+            box-shadow: var(--shadow-lg);
+            color: var(--navy);
+            font-weight: 600;
+        }
+
+        .page-navigation-loader-spinner {
+            width: 1.5rem;
+            height: 1.5rem;
+            border: 3px solid #ccfbf1;
+            border-top-color: var(--teal);
+            border-radius: 50%;
+            animation: pageNavigationSpin 0.75s linear infinite;
+        }
+
+        @keyframes pageNavigationSpin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .page-navigation-loader-spinner {
+                animation: none;
+            }
+        }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
 
 <body>
+    <div id="page-navigation-loader" class="page-navigation-loader" role="status" aria-live="polite" aria-hidden="true">
+        <div class="page-navigation-loader-content">
+            <span class="page-navigation-loader-spinner" aria-hidden="true"></span>
+            <span>Opening page...</span>
+        </div>
+    </div>
 
     {% block navbar %}
     <!-- ── Navigation ── -->
@@ -1143,6 +1203,67 @@
         crossorigin="anonymous"></script>
     {% endblock %}
     <script src="/static/js/pwa.js?v=1" defer></script>
+    <script>
+        (() => {
+            const loader = document.getElementById('page-navigation-loader');
+            let navigationStarted = false;
+
+            const showLoader = () => {
+                if (navigationStarted) return;
+                navigationStarted = true;
+                loader.classList.add('is-visible');
+                loader.setAttribute('aria-hidden', 'false');
+                document.body.setAttribute('aria-busy', 'true');
+            };
+
+            const hideLoader = () => {
+                navigationStarted = false;
+                loader.classList.remove('is-visible');
+                loader.setAttribute('aria-hidden', 'true');
+                document.body.removeAttribute('aria-busy');
+            };
+
+            document.addEventListener('click', event => {
+                if (event.defaultPrevented || event.button !== 0 || event.metaKey ||
+                    event.ctrlKey || event.shiftKey || event.altKey || navigationStarted) return;
+
+                const target = event.target instanceof Element ? event.target : null;
+                const link = target && target.closest('a[href]');
+                if (!link || link.hasAttribute('download') ||
+                    (link.target && link.target.toLowerCase() !== '_self') ||
+                    link.hasAttribute('data-no-navigation-loader')) return;
+
+                const destination = new URL(link.href, window.location.href);
+                if (!['http:', 'https:'].includes(destination.protocol)) return;
+                if (destination.origin === window.location.origin &&
+                    destination.pathname === window.location.pathname &&
+                    destination.search === window.location.search) return;
+
+                showLoader();
+                window.setTimeout(() => {
+                    if (event.defaultPrevented) hideLoader();
+                }, 0);
+            }, true);
+
+            document.addEventListener('submit', event => {
+                if (event.defaultPrevented) return;
+                const form = event.target;
+                if (form.method.toLowerCase() === 'dialog') return;
+                if (form.target && form.target.toLowerCase() !== '_self') return;
+                if (navigationStarted) {
+                    event.preventDefault();
+                    return;
+                }
+
+                showLoader();
+                window.setTimeout(() => {
+                    if (event.defaultPrevented) hideLoader();
+                }, 0);
+            }, true);
+
+            window.addEventListener('beforeunload', showLoader);
+        })();
+    </script>
 </body>
 
 </html>
