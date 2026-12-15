@@ -367,24 +367,54 @@ function updateCaption(t){caption.textContent=t||'';}
 
 /* ---------- composer ---------- */
 function syncSend(){
-  const channelReady=window.voiceClient && window.voiceClient.dataChannel
-    && window.voiceClient.dataChannel.readyState==='open'
-    && ['LISTENING','USER_SPEAKING','THINKING','AI_SPEAKING'].includes(currentUIState);
-  sendBtn.disabled=!txt.value.trim()||isVoiceTurnPending||!channelReady||isFinalizing;
-  txt.disabled=!channelReady||isVoiceTurnPending||isFinalizing;
-  endBtn.disabled=isVoiceTurnPending||isFinalizing;
+  sendBtn.disabled=!txt.value.trim()||isVoiceTurnPending||isFinalizing;
+  txt.disabled=isVoiceTurnPending||isFinalizing;
+  endBtn.disabled=isFinalizing;
 }
-function sendTyped(){
+async function sendTyped(){
   if(isVoiceTurnPending||isFinalizing) return;
   const t=txt.value.trim(); if(!t) return;
+  conversationTimer.start();
   const vc=window.voiceClient;
-  if(!vc || typeof vc.sendText!=='function' || !vc.sendText(t)){
-    updateCaption('The voice channel is not ready. Reconnect before sending a message.');
+  if(vc && vc.dataChannel && vc.dataChannel.readyState==='open'
+    && ['LISTENING','USER_SPEAKING','THINKING','AI_SPEAKING'].includes(currentUIState)
+    && typeof vc.sendText==='function' && vc.sendText(t)){
+    addRow('me',esc(t));
+    chatHistory.push({role:'user',content:t});
+    isVoiceTurnPending=true;
+    txt.value=''; syncSend(); showTyping(); setStatus('Processing your response…');
     return;
   }
-  addRow('me',esc(t)); chatHistory.push({role:'user',content:t});
+
+  const priorHistory=chatHistory.slice();
+  const userRow=addRow('me',esc(t));
+  const userMessage={role:'user',content:t};
+  chatHistory.push(userMessage);
   isVoiceTurnPending=true;
   txt.value=''; syncSend(); showTyping(); setStatus('Processing your response…');
+  try{
+    const response=await fetch('/assessment/phase3/chat_v2',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({message:t,answers:priorHistory})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.detail||'Unable to send your message. Please try again.');
+    if(typeof data.response!=='string'||!data.response.trim()) throw new Error('Careo did not return a response. Please try again.');
+    chatHistory.push({role:'assistant',content:data.response});
+    showBotMessage(data.response);
+    updateCaption(data.response);
+  }catch(error){
+    if(botRow&&botRow.querySelector('.dots')){botRow.remove();botRow=null;}
+    userRow.remove();
+    const failedMessageIndex=chatHistory.indexOf(userMessage);
+    if(failedMessageIndex!==-1) chatHistory.splice(failedMessageIndex,1);
+    txt.value=t;
+    updateCaption(error.message||'Unable to send your message. Please try again.');
+  }finally{
+    isVoiceTurnPending=false;
+    syncSend();
+  }
 }
 
 /* ---------- session ---------- */
@@ -453,7 +483,7 @@ function startSession(){
 }
 
 async function finishAssessment(){
-  if(isFinalizing||isVoiceTurnPending||currentUIState==='CONNECTING') return;
+  if(isFinalizing) return;
   if(!window.confirm('End this conversation, save your responses, and generate your assessment results?')) return;
   isFinalizing=true;
   endBtn.disabled=true;
