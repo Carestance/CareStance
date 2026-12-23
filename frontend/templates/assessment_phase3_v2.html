@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Career Buddy — Voice Companion{% endblock %}
+{% block title %}Career Buddy — Assessment Conversation{% endblock %}
 
 {# ── Navbar copied exactly from dashboard.html so this page matches
    the rest of the app pixel-for-pixel. Do not edit independently —
@@ -243,6 +243,7 @@
 
 <script src="/static/js/voice_client.js?v=2.4.3"></script>
 <script src="/static/js/assessment_conversation.js?v=1"></script>
+<script src="/static/js/assessment_speech.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id);
 const statusEl=$('status'), msgs=$('msgs'), micBtn=$('mic-btn'), endBtn=$('end-btn'),
@@ -364,6 +365,27 @@ function setupAudioAnalysis(){
 /* ---------- captions ---------- */
 function toggleCaptions(){captionsEnabled=!captionsEnabled;ccBtn.classList.toggle('on',captionsEnabled);caption.classList.toggle('show',captionsEnabled);}
 function updateCaption(t){caption.textContent=t||'';}
+function speakAssistantText(text){
+  try{
+    const started=AssessmentSpeech.speak(text,{
+      onStart:()=>{setStatus('Careo is speaking',true);setMascot(true);},
+      onEnd:()=>{
+        setMascot(false);
+        if(currentUIState==='IDLE') setStatus('Ready when you are');
+        else if(currentUIState==='ERROR') setStatus('Voice connection needs attention — tap the mic to retry');
+      },
+      onError:error=>{
+        console.error('Assessment speech playback failed',error);
+        setMascot(false);
+        setStatus('Reply ready — speech playback could not start');
+      }
+    });
+    if(!started) setStatus('Reply ready — speech playback is not supported in this browser');
+  }catch(error){
+    console.error('Assessment speech playback failed',error);
+    setStatus('Reply ready — speech playback could not start');
+  }
+}
 
 /* ---------- composer ---------- */
 function syncSend(){
@@ -376,9 +398,17 @@ async function sendTyped(){
   const t=txt.value.trim(); if(!t) return;
   conversationTimer.start();
   const vc=window.voiceClient;
+  let sentOverVoice=false;
   if(vc && vc.dataChannel && vc.dataChannel.readyState==='open'
     && ['LISTENING','USER_SPEAKING','THINKING','AI_SPEAKING'].includes(currentUIState)
-    && typeof vc.sendText==='function' && vc.sendText(t)){
+    && typeof vc.sendText==='function'){
+    try{
+      sentOverVoice=vc.sendText(t);
+    }catch(error){
+      console.warn('Voice text send failed; using the assessment chat endpoint.',error);
+    }
+  }
+  if(sentOverVoice){
     addRow('me',esc(t));
     chatHistory.push({role:'user',content:t});
     isVoiceTurnPending=true;
@@ -404,6 +434,7 @@ async function sendTyped(){
     chatHistory.push({role:'assistant',content:data.response});
     showBotMessage(data.response);
     updateCaption(data.response);
+    speakAssistantText(data.response);
   }catch(error){
     if(botRow&&botRow.querySelector('.dots')){botRow.remove();botRow=null;}
     userRow.remove();

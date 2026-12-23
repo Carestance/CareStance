@@ -5637,12 +5637,6 @@ async def assessment_phase3(request: Request, mode: str = "chat", db: AsyncSessi
     if not has_assessment_all_access(user):
         return RedirectResponse(url="/assessment/unlock", status_code=status.HTTP_302_FOUND)
 
-    if mode in ["chat", "text"]:
-        return RedirectResponse(
-            url="/chatbot?mode=assessment",
-            status_code=status.HTTP_302_FOUND,
-        )
-        
     result = (await db.execute(select(models.AssessmentResult).where(models.AssessmentResult.user_id == user.id))).scalars().first()
     if not result:
         return RedirectResponse(url="/assessment", status_code=status.HTTP_302_FOUND)
@@ -5855,7 +5849,7 @@ Present the scenario story first, then clearly list Option A and Option B on sep
     })
 
 
-# --- Phase 3 v2: Voice-Only Deep-Dive Conversation (Groq-Powered) ---
+# --- Phase 3 v2: Voice and Text Deep-Dive Conversation (Groq-Powered) ---
 
 from app.pipeline.prompts_phase3 import LIVE_CHAT_PROMPT
 

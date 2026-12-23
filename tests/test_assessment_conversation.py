@@ -32,15 +32,27 @@ class _Database:
 
 
 @pytest.mark.asyncio
-async def test_chat_mode_routes_to_assessment_conversation(monkeypatch):
+@pytest.mark.parametrize("mode", ["chat", "text", "voice"])
+async def test_assessment_modes_render_the_same_conversation_page(monkeypatch, mode):
     user = SimpleNamespace(id=7)
+    assessment = SimpleNamespace(phase3_result=None, chat_messages=[])
+    db = _Database(assessment)
+    rendered = {}
+
+    def render_template(**kwargs):
+        rendered.update(kwargs)
+        return SimpleNamespace(status_code=200, template_name=kwargs["name"], context=kwargs["context"])
+
     monkeypatch.setattr(main, "get_current_user", AsyncMock(return_value=user))
     monkeypatch.setattr(main, "has_assessment_all_access", lambda _: True)
+    monkeypatch.setattr(main.templates, "TemplateResponse", render_template)
 
-    response = await main.assessment_phase3(None, mode="chat", db=None)
+    response = await main.assessment_phase3(None, mode=mode, db=db)
 
-    assert response.status_code == 302
-    assert response.headers["location"] == "/chatbot?mode=assessment"
+    assert response.status_code == 200
+    assert response.template_name == "assessment_phase3_v2.html"
+    assert response.context["user"] is user
+    assert response.context["result"] is assessment
 
 
 @pytest.mark.asyncio
