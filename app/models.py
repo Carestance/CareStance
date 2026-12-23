@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, JSON, Boolean, DateTime, UniqueConstraint, func
+from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, ForeignKeyConstraint, JSON, Boolean, DateTime, UniqueConstraint, Uuid, func
 from sqlalchemy.orm import relationship
 from .database import Base
 
@@ -13,6 +13,7 @@ class User(Base):
     profile_photo = Column(String, nullable=True)
     bio = Column(Text, nullable=True)
     role = Column(String, nullable=True, index=True)
+    supabase_auth_user_id = Column(Uuid(as_uuid=True), unique=True, nullable=True, index=True)
     is_suspended = Column(Boolean, default=False)
     referral_code = Column(String, nullable=True, index=True)
 
@@ -199,6 +200,72 @@ class SchoolMembership(Base):
 
 School.memberships = relationship("SchoolMembership", back_populates="school", cascade="all, delete-orphan")
 User.school_memberships = relationship("SchoolMembership", foreign_keys="SchoolMembership.user_id", back_populates="user")
+
+
+class SchoolClass(Base):
+    """A class belonging to exactly one school."""
+    __tablename__ = "school_classes"
+    __table_args__ = (
+        UniqueConstraint("school_id", "name", name="uq_school_class_name"),
+        UniqueConstraint("school_id", "id", name="uq_school_class_school_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    school_id = Column(Integer, ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    grade = Column(String, nullable=True, index=True)
+    section = Column(String, nullable=True, index=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class TeacherClassAssignment(Base):
+    """Assigns a school member with a teacher role to one class."""
+    __tablename__ = "teacher_class_assignments"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "class_id"],
+            ["school_classes.school_id", "school_classes.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "teacher_id"],
+            ["school_memberships.school_id", "school_memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("school_id", "class_id", "teacher_id", name="uq_teacher_class_assignment"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    school_id = Column(Integer, ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True)
+    class_id = Column(Integer, nullable=False, index=True)
+    teacher_id = Column(Integer, nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ClassEnrollment(Base):
+    """Enrolls a school member with a student role in one class."""
+    __tablename__ = "class_enrollments"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["school_id", "class_id"],
+            ["school_classes.school_id", "school_classes.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["school_id", "student_id"],
+            ["school_memberships.school_id", "school_memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("school_id", "class_id", "student_id", name="uq_class_student_enrollment"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    school_id = Column(Integer, ForeignKey("schools.id", ondelete="CASCADE"), nullable=False, index=True)
+    class_id = Column(Integer, nullable=False, index=True)
+    student_id = Column(Integer, nullable=False, index=True)
+    enrolled_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
 
 # Update User model to include messages, feedback, and growth-plan relationships
 User.messages = relationship("ChatMessage", back_populates="user", order_by="ChatMessage.timestamp")
